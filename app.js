@@ -40,7 +40,7 @@ import {
   criarTabela, criarBarraFiltros, criarFormulario, criarModal, confirmar,
   criarBotao, criarCampo, criarSegmentado, criarAbas, toast,
   criarTelaEntrada, criarBotaoSessao, abrirPainelControlador, abrirEditorCabecalho,
-  mostrarBoasVindas, exigirAceitePrivacidade, mostrarCarregamento,
+  mostrarBoasVindas, mostrarCarregamento,
 } from './compartilhado/componentes.js';
 
 import {
@@ -1674,7 +1674,7 @@ function abrirAplicativo({ perfil, usuario, base, nomeArquivo }) {
 
 
 /* =============================================================================
-   10. ABERTURA: PORTAL KZ -> TELA DE ENTRADA -> (Entrar) PRIVACIDADE E TERMOS
+   10. ABERTURA: PORTAL KZ -> BASE DA NUVEM (ou TELA DE ENTRADA)
    Fluxo de abertura do Grupo CSD (padrao v1.9.0). Nao remova nem mude a ordem.
    ========================================================================== */
 
@@ -1746,10 +1746,7 @@ async function abrirBaseDaNuvem() {
   if (!perfil || !versoes.length) { mostrarEntrada(); return; }
   const versao = versoes[0];
   prepararEntrada();
-  exigirAceitePrivacidade({
-    ...PRIVACIDADE,
-    onCancelar: () => { telaEntrada.mostrar(); toast.aviso('Aceite necessário', 'Para entrar é preciso ler e aceitar o Aviso de Privacidade e os Termos de Uso.'); },
-  }, async () => {
+  {
     const car = mostrarCarregamento('nuvem', versao.nome, { logo: MARCA.logo, etapas: ETAPAS_CARREGAMENTO_APP.nuvem });
     try {
       const registro = await armazenamento.abrir(versao.id);
@@ -1764,15 +1761,12 @@ async function abrirBaseDaNuvem() {
       toast.erro('Base não aberta', erro.message);
       telaEntrada.mostrar();
     }
-  });
+  }
 }
 
-/** 2. Aviso de Privacidade e Termos de Uso: aparece ao clicar em Entrar (uma vez por abertura do controle). */
+/** 2. Entrar: sem aceite de Privacidade e Termos (pedido do usuario). Os textos seguem nos links do rodape. */
 function entrarComAceite(entrada) {
-  exigirAceitePrivacidade({
-    ...PRIVACIDADE,
-    onCancelar: () => { if (telaEntrada) telaEntrada.mostrar(); toast.aviso('Aceite necessário', 'Para entrar é preciso ler e aceitar o Aviso de Privacidade e os Termos de Uso.'); },
-  }, () => abrirAplicativo(entrada));
+  abrirAplicativo(entrada);
 }
 
 /** Codigo do controle na obra: o cadastrado no Portal cujo link contem PORTAL_KZ.link. */
@@ -1820,7 +1814,7 @@ async function conferirAcessoPortal(usuario) {
   return { nome: acesso.nome, email: usuario.email, papel: acesso.papel, obra: acesso.obra.sigla || obra };
 }
 
-/* Inicio: Portal KZ -> tela de entrada -> (Entrar) Privacidade e Termos -> aplicativo */
+/* Inicio: Portal KZ -> base da nuvem (ou tela de entrada) -> aplicativo */
 function iniciar() {
   if (!PORTAL_KZ.exigir) { mostrarEntrada(); return; }
   iniciarFirebase(PORTAL_KZ.firebase);
