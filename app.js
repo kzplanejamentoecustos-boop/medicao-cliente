@@ -40,12 +40,12 @@ import {
   criarTabela, criarBarraFiltros, criarFormulario, criarModal, confirmar,
   criarBotao, criarCampo, criarSegmentado, criarAbas, toast,
   criarTelaEntrada, criarBotaoSessao, abrirPainelControlador, abrirEditorCabecalho,
-  mostrarBoasVindas, exigirAceitePrivacidade,
+  mostrarBoasVindas, exigirAceitePrivacidade, mostrarCarregamento,
 } from './compartilhado/componentes.js';
 
 import {
   formatarData, formatarNumero, formatarMoeda, formatarPercentual, paraNumero, normalizarTexto,
-  criarBaseVazia, criarSessao, protegerSaida, criarArmazenamentoNavegador, criarArmazenamentoNuvem,
+  criarBaseVazia, validarBase, criarSessao, protegerSaida, criarArmazenamentoNavegador, criarArmazenamentoNuvem,
 } from './compartilhado/funcionalidades.js';
 
 import {
@@ -1701,6 +1701,12 @@ function mostrarAviso(aviso, mensagem, acoes = []) {
 
 /** 3. Tela de entrada: perfis liberados pelo papel no Portal, sem senha local. */
 function mostrarEntrada() {
+  prepararEntrada();
+  telaEntrada.mostrar();
+}
+
+/** Cria a tela de entrada sem mostrar (o app volta para ela em "Trocar perfil / Sair"). */
+function prepararEntrada() {
   trocarTelaPortal(null);
   if (!telaEntrada) {
     telaEntrada = criarTelaEntrada({
@@ -1726,7 +1732,39 @@ function mostrarEntrada() {
   } else {
     telaEntrada.definirPortal(acessoPortal);
   }
-  telaEntrada.mostrar();
+}
+
+/* Base unica do controle: quem entra pelo Portal vai direto para a versao salva mais recente,
+   com o maior perfil liberado pelo papel (admin -> Administrador, editor -> Controlador,
+   leitor -> Visualizador). Sem versao salva, ou se a abertura falhar, segue a tela de entrada. */
+const PERFIL_DO_PAPEL = { admin: 'administrador', editor: 'controlador', leitor: 'visualizador' };
+
+async function abrirBaseDaNuvem() {
+  const perfil = PERFIL_DO_PAPEL[acessoPortal.papel];
+  let versoes = [];
+  try { versoes = await armazenamento.listar(); } catch (erro) { toast.erro('Não foi possível ler a nuvem', erro.message); }
+  if (!perfil || !versoes.length) { mostrarEntrada(); return; }
+  const versao = versoes[0];
+  prepararEntrada();
+  exigirAceitePrivacidade({
+    ...PRIVACIDADE,
+    onCancelar: () => { telaEntrada.mostrar(); toast.aviso('Aceite necessário', 'Para entrar é preciso ler e aceitar o Aviso de Privacidade e os Termos de Uso.'); },
+  }, async () => {
+    const car = mostrarCarregamento('nuvem', versao.nome, { logo: MARCA.logo, etapas: ETAPAS_CARREGAMENTO_APP.nuvem });
+    try {
+      const registro = await armazenamento.abrir(versao.id);
+      const resultado = validarBase(registro.base, { formato: FORMATO_BASE });
+      if (!resultado.valida) throw new Error(resultado.erros.join(' '));
+      const nomeArquivo = `Nuvem: ${registro.nome}`;
+      telaEntrada.definirBase(resultado.base, nomeArquivo);
+      await car.fim(true);
+      abrirAplicativo({ perfil, usuario: { login: acessoPortal.email, nome: acessoPortal.nome || acessoPortal.email }, base: JSON.parse(JSON.stringify(resultado.base)), nomeArquivo });
+    } catch (erro) {
+      await car.fim(false, 'Base não aberta');
+      toast.erro('Base não aberta', erro.message);
+      telaEntrada.mostrar();
+    }
+  });
 }
 
 /** 2. Aviso de Privacidade e Termos de Uso: aparece ao clicar em Entrar (uma vez por abertura do controle). */
@@ -1806,7 +1844,7 @@ function iniciar() {
       const acesso = await conferirAcessoPortal(usuario);
       if (!acesso) return;
       acessoPortal = acesso;
-      mostrarEntrada();
+      await abrirBaseDaNuvem();
     } catch (erro) {
       mostrarAviso('Não foi possível conferir o acesso', erro.message,
         [criarBotao({ texto: 'Tentar de novo', icone: 'sinc', variante: 'primary', bloco: true, onClick: () => window.location.reload() })]);
